@@ -1,0 +1,6 @@
+{
+  "name": "YouTube Comment Sentiment Analyzer",
+  "description": "Analyze and visualize public perception of brand campaigns through YouTube comment sentiment analysis.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
