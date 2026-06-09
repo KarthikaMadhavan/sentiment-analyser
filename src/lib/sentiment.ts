@@ -33,6 +33,10 @@ const NEGATIVE_LEXICON = new Set(['bad', 'worst', 'terrible', 'awful', 'horrible
  * Step 2: Data Cleaning
  */
 export function cleanText(text: string): string {
+  if (!text || typeof text !== 'string') {
+    return '';
+  }
+
   // Convert to lowercase
   let cleaned = text.toLowerCase();
 
@@ -67,6 +71,16 @@ export function classifySentiment(text: string, existingLabel?: string): 'positi
     const l = existingLabel.toLowerCase();
     if (l.includes('pos')) return 'positive';
     if (l.includes('neg')) return 'negative';
+    if (l !== 'neutral') {
+      console.warn(
+        `Unrecognized sentiment label "${existingLabel}" — defaulting to neutral. ` +
+        `Expected a label containing "pos", "neg", or exactly "neutral".`
+      );
+    }
+    return 'neutral';
+  }
+
+  if (!text || typeof text !== 'string') {
     return 'neutral';
   }
 
@@ -88,13 +102,22 @@ export function classifySentiment(text: string, existingLabel?: string): 'positi
  * Extracts frequent words for each sentiment
  */
 export function getTopKeywords(comments: CommentData[], limit = 10): { word: string; count: number }[] {
+  if (!comments || comments.length === 0) {
+    return [];
+  }
+
   const freqMap: Record<string, number> = {};
 
   comments.forEach(c => {
-    const words = processText(c.text);
-    words.forEach(word => {
-      freqMap[word] = (freqMap[word] || 0) + 1;
-    });
+    if (!c?.text) return;
+    try {
+      const words = processText(c.text);
+      words.forEach(word => {
+        freqMap[word] = (freqMap[word] || 0) + 1;
+      });
+    } catch (err) {
+      console.error('Failed to process comment for keyword extraction:', err);
+    }
   });
 
   return Object.entries(freqMap)

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { Component, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Tooltip, 
@@ -35,15 +35,80 @@ const COLORS = {
   neutral: '#94a3b8',  // Slate-400
 };
 
+interface ErrorBoundaryProps {
+  children: React.ReactNode;
+}
+
+interface ErrorBoundaryState {
+  error: Error | null;
+}
+
+class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  constructor(props: ErrorBoundaryProps) {
+    super(props);
+    this.state = { error: null };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
+    console.error('Dashboard render error:', error, info.componentStack);
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-8">
+          <div className="bg-white rounded-3xl shadow-lg border border-red-200 p-8 max-w-lg text-center space-y-4">
+            <AlertCircle className="w-12 h-12 text-red-500 mx-auto" />
+            <h1 className="text-xl font-bold text-slate-900">Something went wrong</h1>
+            <p className="text-slate-600 text-sm">
+              The dashboard encountered an error and could not render.
+            </p>
+            <pre className="text-xs text-left bg-slate-50 p-3 rounded-lg overflow-auto max-h-40 text-red-700">
+              {this.state.error.message}
+            </pre>
+            <button
+              onClick={() => this.setState({ error: null })}
+              className="px-4 py-2 bg-indigo-600 text-white rounded-full text-sm font-medium hover:bg-indigo-700 transition-colors"
+            >
+              Try Again
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
+  return (
+    <ErrorBoundary>
+      <Dashboard />
+    </ErrorBoundary>
+  );
+}
+
+function Dashboard() {
   const [filter, setFilter] = useState<'all' | 'positive' | 'negative' | 'neutral'>('all');
 
-  // Process data for analysis
+  // Process data for analysis — skip entries that fail to classify
   const analyzedData = useMemo(() => {
-    return RAW_DATA.map(item => ({
-      text: item.text,
-      sentiment: classifySentiment(item.text, item.sentiment)
-    })) as CommentData[];
+    const results: CommentData[] = [];
+    for (const item of RAW_DATA) {
+      try {
+        results.push({
+          text: item.text,
+          sentiment: classifySentiment(item.text, item.sentiment),
+        });
+      } catch (err) {
+        console.error('Failed to classify comment, skipping:', item.text, err);
+      }
+    }
+    return results;
   }, []);
 
   // Calculate statistics scaled to the requested 18,409 total
@@ -55,7 +120,15 @@ export default function App() {
     };
 
     const total = analyzedData.length;
-    
+
+    if (total === 0) {
+      return {
+        counts: { positive: 0, negative: 0, neutral: 0 },
+        percentages: { positive: '0.0', negative: '0.0', neutral: '0.0' },
+        dominant: 'neutral',
+      };
+    }
+
     // Scale to user's requested total
     const scaleFactor = TOTAL_COMMENTS_COUNT / total;
     
