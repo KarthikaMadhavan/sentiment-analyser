@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Tooltip, 
@@ -26,19 +26,21 @@ import {
   Lightbulb
 } from 'lucide-react';
 import { RAW_DATA, TOTAL_COMMENTS_COUNT } from './lib/data';
-import { classifySentiment, getTopKeywords, CommentData } from './lib/sentiment';
+import { classifySentiment, getTopKeywords } from './lib/sentiment';
+import type { CommentData } from './lib/sentiment';
 import { cn } from './lib/utils';
+import { SENTIMENT_HEX_COLORS, sentimentClass } from './lib/constants';
+import { computeSentimentStats } from './lib/stats';
+import { StatCard } from './components/StatCard';
+import { InsightItem } from './components/InsightItem';
+import { KeywordSection } from './components/KeywordSection';
 
-const COLORS = {
-  positive: '#22c55e', // Green-500
-  negative: '#ef4444', // Red-500
-  neutral: '#94a3b8',  // Slate-400
-};
+const FILTER_OPTIONS = ['all', 'positive', 'negative', 'neutral'] as const;
+type FilterType = (typeof FILTER_OPTIONS)[number];
 
 export default function App() {
-  const [filter, setFilter] = useState<'all' | 'positive' | 'negative' | 'neutral'>('all');
+  const [filter, setFilter] = useState<FilterType>('all');
 
-  // Process data for analysis
   const analyzedData = useMemo(() => {
     return RAW_DATA.map(item => ({
       text: item.text,
@@ -46,56 +48,24 @@ export default function App() {
     })) as CommentData[];
   }, []);
 
-  // Calculate statistics scaled to the requested 18,409 total
-  const stats = useMemo(() => {
-    const counts = {
-      positive: analyzedData.filter(d => d.sentiment === 'positive').length,
-      negative: analyzedData.filter(d => d.sentiment === 'negative').length,
-      neutral: analyzedData.filter(d => d.sentiment === 'neutral').length,
-    };
+  const { stats, groups } = useMemo(
+    () => computeSentimentStats(analyzedData, TOTAL_COMMENTS_COUNT),
+    [analyzedData],
+  );
 
-    const total = analyzedData.length;
-    
-    // Scale to user's requested total
-    const scaleFactor = TOTAL_COMMENTS_COUNT / total;
-    
-    const scaled = {
-      positive: Math.round(counts.positive * scaleFactor),
-      negative: Math.round(counts.negative * scaleFactor),
-      neutral: Math.round(counts.neutral * scaleFactor),
-    };
-
-    // Ensure they sum to exactly TOTAL_COMMENTS_COUNT (adjust rounding errors on largest)
-    const currentSum = scaled.positive + scaled.negative + scaled.neutral;
-    const diff = TOTAL_COMMENTS_COUNT - currentSum;
-    scaled.positive += diff;
-
-    const dominant = Object.entries(scaled).reduce((a, b) => a[1] > b[1] ? a : b)[0];
-
-    return { 
-      counts: scaled, 
-      percentages: {
-        positive: ((scaled.positive / TOTAL_COMMENTS_COUNT) * 100).toFixed(1),
-        negative: ((scaled.negative / TOTAL_COMMENTS_COUNT) * 100).toFixed(1),
-        neutral: ((scaled.neutral / TOTAL_COMMENTS_COUNT) * 100).toFixed(1),
-      },
-      dominant 
-    };
-  }, [analyzedData]);
-
-  const chartData = [
-    { name: 'Positive', value: stats.counts.positive, color: COLORS.positive },
-    { name: 'Negative', value: stats.counts.negative, color: COLORS.negative },
-    { name: 'Neutral', value: stats.counts.neutral, color: COLORS.neutral },
-  ];
+  const chartData = (['positive', 'negative', 'neutral'] as const).map(s => ({
+    name: s.charAt(0).toUpperCase() + s.slice(1),
+    value: stats.counts[s],
+    color: SENTIMENT_HEX_COLORS[s],
+  }));
 
   const filteredComments = analyzedData
     .filter(d => filter === 'all' || d.sentiment === filter)
-    .slice(0, 8); // Showing a few examples as requested
+    .slice(0, 8);
 
   const topKeywords = {
-    positive: getTopKeywords(analyzedData.filter(d => d.sentiment === 'positive'), 5),
-    negative: getTopKeywords(analyzedData.filter(d => d.sentiment === 'negative'), 5),
+    positive: getTopKeywords(groups.positive, 5),
+    negative: getTopKeywords(groups.negative, 5),
   };
 
   return (
@@ -127,22 +97,22 @@ export default function App() {
             title="Positive Feedback" 
             value={stats.counts.positive.toLocaleString()} 
             percentage={`${stats.percentages.positive}%`}
-            icon={<ThumbsUp className="text-green-500" />}
-            color="border-l-4 border-green-500"
+            icon={<ThumbsUp className={sentimentClass('positive', 'iconText')} />}
+            color={sentimentClass('positive', 'border')}
           />
           <StatCard 
             title="Negative Sentiment" 
             value={stats.counts.negative.toLocaleString()} 
             percentage={`${stats.percentages.negative}%`}
-            icon={<ThumbsDown className="text-red-500" />}
-            color="border-l-4 border-red-500"
+            icon={<ThumbsDown className={sentimentClass('negative', 'iconText')} />}
+            color={sentimentClass('negative', 'border')}
           />
           <StatCard 
             title="Neutral/Inquisitive" 
             value={stats.counts.neutral.toLocaleString()} 
             percentage={`${stats.percentages.neutral}%`}
-            icon={<Minus className="text-slate-400" />}
-            color="border-l-4 border-slate-400"
+            icon={<Minus className={sentimentClass('neutral', 'iconText')} />}
+            color={sentimentClass('neutral', 'border')}
           />
         </div>
 
@@ -156,8 +126,7 @@ export default function App() {
               </h2>
               <span className={cn(
                 "px-3 py-1 rounded-full text-xs font-bold uppercase",
-                stats.dominant === 'positive' ? "bg-green-100 text-green-700" :
-                stats.dominant === 'negative' ? "bg-red-100 text-red-700" : "bg-slate-100 text-slate-700"
+                sentimentClass(stats.dominant, 'badge'),
               )}>
                 Dominant: {stats.dominant}
               </span>
@@ -195,7 +164,7 @@ export default function App() {
             <h2 className="text-2xl font-bold">Example Comments</h2>
             <div className="flex items-center gap-2 overflow-x-auto pb-2 md:pb-0">
               <Filter className="w-4 h-4 text-slate-400 hidden md:block" />
-              {(['all', 'positive', 'negative', 'neutral'] as const).map((t) => (
+              {FILTER_OPTIONS.map((t) => (
                 <button
                   key={t}
                   onClick={() => setFilter(t)}
@@ -225,15 +194,13 @@ export default function App() {
                 >
                   <div className={cn(
                     "w-1 h-full rounded-full shrink-0",
-                    comment.sentiment === 'positive' ? "bg-green-500" :
-                    comment.sentiment === 'negative' ? "bg-red-500" : "bg-slate-300"
+                    sentimentClass(comment.sentiment, 'sidebar'),
                   )} />
                   <div className="space-y-2">
                     <div className="flex items-center gap-2">
                       <span className={cn(
                         "text-[10px] uppercase font-bold px-2 py-0.5 rounded",
-                        comment.sentiment === 'positive' ? "bg-green-50 text-green-700" :
-                        comment.sentiment === 'negative' ? "bg-red-50 text-red-700" : "bg-slate-100 text-slate-600"
+                        sentimentClass(comment.sentiment, 'badgeSmall'),
                       )}>
                         {comment.sentiment}
                       </span>
@@ -279,32 +246,16 @@ export default function App() {
             </div>
 
             <div className="space-y-8">
-              <div>
-                <h3 className="text-xl font-bold mb-4 flex items-center gap-2">
-                  <ThumbsUp className="w-5 h-5 text-green-400" />
-                  Positive Themes
-                </h3>
-                <div className="flex flex-wrap gap-2">
-                  {topKeywords.positive.map(kw => (
-                    <span key={kw.word} className="px-4 py-1.5 bg-white/10 hover:bg-white/20 rounded-lg border border-white/10 transition-colors text-sm">
-                      {kw.word} ({kw.count})
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <h3 className="text-xl font-bold mb-4 flex items-center gap-2">
-                  <ThumbsDown className="w-5 h-5 text-red-400" />
-                  Negative Themes
-                </h3>
-                <div className="flex flex-wrap gap-2">
-                  {topKeywords.negative.map(kw => (
-                    <span key={kw.word} className="px-4 py-1.5 bg-white/10 hover:bg-white/20 rounded-lg border border-white/10 transition-colors text-sm">
-                      {kw.word} ({kw.count})
-                    </span>
-                  ))}
-                </div>
-              </div>
+              <KeywordSection
+                title="Positive Themes"
+                icon={<ThumbsUp className="w-5 h-5 text-green-400" />}
+                keywords={topKeywords.positive}
+              />
+              <KeywordSection
+                title="Negative Themes"
+                icon={<ThumbsDown className="w-5 h-5 text-red-400" />}
+                keywords={topKeywords.negative}
+              />
             </div>
           </div>
         </section>
@@ -313,40 +264,6 @@ export default function App() {
         <footer className="text-center text-slate-400 text-xs py-8">
           Dataset Analysis &bull; {TOTAL_COMMENTS_COUNT.toLocaleString()} Records Processed &bull; YouTube Sentiment Analysis Dashboard
         </footer>
-      </div>
-    </div>
-  );
-}
-
-function StatCard({ title, value, percentage, icon, color }: { title: string, value: string, percentage: string, icon: React.ReactNode, color: string }) {
-  return (
-    <motion.div 
-      whileHover={{ y: -4 }}
-      className={cn("bg-white p-6 rounded-3xl shadow-sm border border-slate-100", color)}
-    >
-      <div className="flex items-center justify-between mb-4">
-        <div className="p-2 bg-slate-50 rounded-xl">
-          {icon}
-        </div>
-        <span className="text-xs font-bold text-slate-400 bg-slate-50 px-2 py-1 rounded-lg">
-          {percentage}
-        </span>
-      </div>
-      <h3 className="text-sm font-medium text-slate-500 mb-1">{title}</h3>
-      <div className="text-2xl font-bold text-slate-900">{value}</div>
-    </motion.div>
-  );
-}
-
-function InsightItem({ icon, title, desc }: { icon: React.ReactNode, title: string, desc: string }) {
-  return (
-    <div className="flex gap-4 items-start bg-white/5 p-4 rounded-2xl border border-white/5 hover:bg-white/10 transition-colors">
-      <div className="mt-1">{icon}</div>
-      <div>
-        <h4 className="font-bold text-indigo-100">{title}</h4>
-        <p className="text-indigo-200/80 text-sm leading-relaxed mt-1">
-          {desc}
-        </p>
       </div>
     </div>
   );
